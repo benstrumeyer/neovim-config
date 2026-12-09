@@ -110,3 +110,52 @@ for key, button in pairs({ ["<ScrollWheelUp>"] = 64, ["<ScrollWheelDown>"] = 65 
     return ""
   end, { expr = true, desc = "Scroll the Claude pane under the mouse" })
 end
+
+-- Clicking or dragging on a Claude pane goes to Claude even before the pane is in insert mode,
+-- so one drag from anywhere highlights and copies the way it does in a plain terminal.
+local mouse_keys = {
+  ["<LeftMouse>"] = { 0, "M" },
+  ["<2-LeftMouse>"] = { 0, "M" },
+  ["<3-LeftMouse>"] = { 0, "M" },
+  ["<4-LeftMouse>"] = { 0, "M" },
+  ["<LeftDrag>"] = { 32, "M" },
+  ["<LeftRelease>"] = { 0, "m" },
+}
+-- The window whose drag started here. Neovim never saw that press, so the drag and release
+-- must be sent from here too, or the highlight restarts at the first drag point.
+local dragging
+for key, event in pairs(mouse_keys) do
+  vim.keymap.set({ "n", "x", "i", "t" }, key, function()
+    local mouse = vim.fn.getmousepos()
+    local press = key:find("Mouse", 1, true) ~= nil
+    if press then dragging = nil end
+    local win = dragging
+    if not win then
+      -- line is 0 on window borders, bars and status lines: leave those to Neovim.
+      if not press or mouse.winid == 0 or mouse.line == 0 then return key end
+      win = mouse.winid
+    end
+    if not vim.api.nvim_win_is_valid(win) then return key end
+    local buf = vim.api.nvim_win_get_buf(win)
+    if not dragging then
+      local focused = win == vim.api.nvim_get_current_win() and vim.fn.mode() == "t"
+      if focused or vim.bo[buf].buftype ~= "terminal"
+        or not vim.api.nvim_buf_get_name(buf):lower():find("claude", 1, true) then
+        return key
+      end
+    end
+    dragging = key ~= "<LeftRelease>" and win or nil
+    -- Measured from the pane, and kept inside it when the drag strays outside.
+    local info = vim.fn.getwininfo(win)[1]
+    local col = math.min(math.max(mouse.screencol - info.wincol + 1, 1), info.width)
+    local row = math.min(math.max(mouse.screenrow - info.winrow + 1 - info.winbar, 1), info.height)
+    vim.schedule(function()
+      if not vim.api.nvim_win_is_valid(win) then return end
+      vim.api.nvim_set_current_win(win)
+      vim.cmd("startinsert")
+      local report = ("\27[<%d;%d;%d%s"):format(event[1], col, row, event[2])
+      pcall(vim.api.nvim_chan_send, vim.bo[buf].channel, report)
+    end)
+    return ""
+  end, { expr = true, desc = "Click or drag in the Claude pane under the mouse" })
+end
