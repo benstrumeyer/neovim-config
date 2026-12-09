@@ -159,3 +159,63 @@ for key, event in pairs(mouse_keys) do
     return ""
   end, { expr = true, desc = "Click or drag in the Claude pane under the mouse" })
 end
+
+-- Mouse selection in every other pane; nothing is copied until Cmd+C (Mac) or Ctrl+C (Windows). These handlers
+-- wrap the ones above, so the Claude pane behaves as before.
+do
+  local function claude(buf)
+    return vim.bo[buf].buftype == "terminal" and vim.api.nvim_buf_get_name(buf):lower():find("claude", 1, true) ~= nil
+  end
+  local function visual() return vim.fn.mode():match("^[vV\22]") ~= nil end
+
+  -- A terminal app such as LazyGit takes the mouse itself, so a drag over it is selected from here.
+  local press, selecting
+
+  for _, key in ipairs({ "<LeftMouse>", "<2-LeftMouse>", "<3-LeftMouse>", "<4-LeftMouse>", "<LeftDrag>", "<LeftRelease>" }) do
+    local previous = vim.fn.maparg(key, "n", false, true).callback
+    vim.keymap.set({ "n", "x", "i", "t" }, key, function()
+      local mouse = vim.fn.getmousepos()
+      if key == "<LeftDrag>" then
+        if not selecting and press and vim.fn.mode() == "t" and mouse.winid == press.winid
+          and press.winid == vim.api.nvim_get_current_win() and not claude(0) then
+          selecting = press
+        end
+        if selecting then
+          local from = selecting
+          vim.schedule(function()
+            if vim.fn.mode() == "t" or mouse.winid ~= from.winid or mouse.line == 0
+              or vim.api.nvim_get_current_win() ~= from.winid then return end
+            if not visual() then
+              pcall(vim.api.nvim_win_set_cursor, 0, { from.line, from.column - 1 })
+              vim.cmd("normal! v")
+            end
+            pcall(vim.api.nvim_win_set_cursor, 0, { mouse.line, mouse.column - 1 })
+          end)
+          -- Leaves terminal mode first; the selection is drawn once that has happened.
+          return vim.fn.mode() == "t" and "<C-\\><C-n>" or ""
+        end
+      elseif key == "<LeftRelease>" then
+        local terminal = selecting
+        press, selecting = nil, nil
+        if terminal then return "" end
+      else
+        selecting = nil
+        press = mouse.line > 0 and mouse or nil
+      end
+
+      return previous()
+    end, { expr = true, desc = "Mouse selection in every pane" })
+  end
+
+  -- Windows copies with Ctrl+C, the Mac with Cmd+C; on the Mac, Ctrl+C keeps its usual meaning.
+  local windows = vim.fn.has("win32") == 1 or vim.fn.has("wsl") == 1
+  local copy = windows and "<C-c>" or "<D-c>"
+  vim.keymap.set("x", copy, function()
+    -- A terminal pane goes back to typing once its text is copied.
+    return vim.bo.buftype == "terminal" and "ya" or "y"
+  end, { expr = true, desc = "Copy the selection" })
+  -- With nothing selected, Cmd+C does nothing instead of starting a change like a plain c.
+  if not windows then
+    vim.keymap.set({ "n", "i" }, "<D-c>", "<Nop>", { desc = "Nothing to copy" })
+  end
+end
