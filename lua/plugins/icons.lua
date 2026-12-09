@@ -1,0 +1,25 @@
+return {
+  "nvim-mini/mini.icons",
+  opts = {
+    extension = {
+      cs = { glyph = "󰌛", hl = "MiniIconsPurple" },
+      csproj = { glyph = "", hl = "MiniIconsPurple" },
+      sln = { glyph = "", hl = "MiniIconsPurple" },
+      ts = { glyph = "󰛦", hl = "MiniIconsBlue" },
+      tsx = { glyph = "", hl = "MiniIconsCyan" },
+      js = { glyph = "󰌞", hl = "MiniIconsYellow" },
+      jsx = { glyph = "", hl = "MiniIconsYellow" },
+      lua = { glyph = "", hl = "MiniIconsAzure" },
+      json = { glyph = "󰘦", hl = "MiniIconsYellow" },
+      md = { glyph = "", hl = "MiniIconsGrey" },
+      sql = { glyph = "󰆼", hl = "MiniIconsOrange" },
+      sh = { glyph = "󱆃", hl = "MiniIconsGreen" },
+      tf = { glyph = "󱁢", hl = "MiniIconsPurple" },
+      css = { glyph = "󰌜", hl = "MiniIconsBlue" },
+      html = { glyph = "󰌝", hl = "MiniIconsOrange" },
+      yml = { glyph = "", hl = "MiniIconsRed" },
+      yaml = { glyph = "", hl = "MiniIconsRed" },
+      py = { glyph = "󰌠", hl = "MiniIconsYellow" },
+    },
+  },
+}

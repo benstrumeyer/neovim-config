@@ -1,0 +1,112 @@
+-- Autocmds are automatically loaded on the VeryLazy event
+-- Default autocmds that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/autocmds.lua
+--
+-- Add any additional autocmds here
+-- with `vim.api.nvim_create_autocmd`
+--
+-- Or remove existing autocmds by their group name (which is prefixed with `lazyvim_` for the defaults)
+-- e.g. vim.api.nvim_del_augroup_by_name("lazyvim_wrap_spell")
+
+-- Leaving insert mode saves the file (real files only).
+vim.api.nvim_create_autocmd("InsertLeave", {
+  group = vim.api.nvim_create_augroup("save_on_insert_leave", { clear = true }),
+  callback = function(ev)
+    local b = ev.buf
+    local name = vim.api.nvim_buf_get_name(b)
+    local cwd = vim.fn.getcwd() .. "/"
+    -- Only files inside the project you opened, never binary files
+    if vim.bo[b].modified and vim.bo[b].buftype == "" and name ~= ""
+      and name:sub(1, #cwd) == cwd and not vim.bo[b].binary
+      and not name:match("%.nib$") and not name:match("%.plist$") then
+      vim.api.nvim_buf_call(b, function() vim.cmd("silent! update") end)
+    end
+  end,
+})
+
+-- No format-on-save for these file types
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("no_autoformat", { clear = true }),
+  pattern = { "cs", "sh", "bash", "terraform", "hcl", "sql", "csv", "markdown", "markdown.mdx" },
+  callback = function() vim.b.autoformat = false end,
+})
+
+-- No spell-check squiggles in markdown or text (LazyVim turns spell on for them)
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("no_spell_markdown", { clear = true }),
+  pattern = { "markdown", "markdown.mdx", "text", "gitcommit" },
+  callback = function() vim.opt_local.spell = false end,
+})
+
+-- Yanks go to the system clipboard; text copied in other apps is ready for p when Neovim regains focus.
+-- Deletes and changes never touch the system clipboard.
+local clipboard_sync = vim.api.nvim_create_augroup("yank_to_system_clipboard", { clear = true })
+local last_clipboard_text = nil
+
+vim.api.nvim_create_autocmd("TextYankPost", {
+  group = clipboard_sync,
+  callback = function()
+    if vim.v.event.operator == "y" and vim.v.event.regname == "" then
+      vim.fn.setreg("+", vim.v.event.regcontents, vim.v.event.regtype)
+      last_clipboard_text = vim.fn.getreg("+")
+    end
+  end,
+})
+
+vim.api.nvim_create_autocmd({ "VimEnter", "FocusGained" }, {
+  group = clipboard_sync,
+  callback = function()
+    local ok, text = pcall(vim.fn.getreg, "+")
+    if ok and text ~= "" and text ~= last_clipboard_text then
+      vim.fn.setreg('"', text, vim.fn.getregtype("+"))
+      last_clipboard_text = text
+    end
+  end,
+})
+
+local function detect(buf)
+  if not vim.api.nvim_buf_is_loaded(buf) or vim.bo[buf].buftype ~= "" or vim.bo[buf].filetype ~= "" then return end
+  if vim.api.nvim_buf_get_name(buf) == "" then return end
+  local ft = vim.filetype.match({ buf = buf })
+  if ft then vim.bo[buf].filetype = ft end
+end
+vim.api.nvim_create_autocmd({ "BufWinEnter", "BufEnter" }, {
+  group = vim.api.nvim_create_augroup("color_previewed_files", { clear = true }),
+  callback = function(ev) vim.schedule(function() detect(ev.buf) end) end,
+})
+
+-- Entering a Claude pane (by click or window move) goes straight to insert mode,
+-- so typing and mouse scrolling work at once without pressing i.
+vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
+  group = vim.api.nvim_create_augroup("claude_pane_insert_on_enter", { clear = true }),
+  callback = function(ev)
+    if vim.bo[ev.buf].buftype ~= "terminal" then return end
+    if not vim.api.nvim_buf_get_name(ev.buf):lower():find("claude", 1, true) then return end
+    vim.schedule(function()
+      if vim.api.nvim_get_current_buf() == ev.buf and vim.fn.mode() ~= "t" then
+        vim.cmd("startinsert")
+      end
+    end)
+  end,
+})
+
+-- The wheel over a Claude pane scrolls Claude itself, focused or not, without moving focus.
+for key, button in pairs({ ["<ScrollWheelUp>"] = 64, ["<ScrollWheelDown>"] = 65 }) do
+  vim.keymap.set({ "n", "x", "i", "t" }, key, function()
+    local mouse = vim.fn.getmousepos()
+    if mouse.winid == 0 then return key end
+    local buf = vim.api.nvim_win_get_buf(mouse.winid)
+    -- A focused Claude pane in terminal mode already gets the wheel from Neovim.
+    local focused = mouse.winid == vim.api.nvim_get_current_win() and vim.fn.mode() == "t"
+    if focused or vim.bo[buf].buftype ~= "terminal"
+      or not vim.api.nvim_buf_get_name(buf):lower():find("claude", 1, true) then
+      return key
+    end
+    local row = mouse.winrow - vim.fn.getwininfo(mouse.winid)[1].winbar
+    vim.schedule(function()
+      if not vim.api.nvim_buf_is_valid(buf) then return end
+      local report = ("\27[<%d;%d;%dM"):format(button, math.max(mouse.wincol, 1), math.max(row, 1))
+      pcall(vim.api.nvim_chan_send, vim.bo[buf].channel, report)
+    end)
+    return ""
+  end, { expr = true, desc = "Scroll the Claude pane under the mouse" })
+end
