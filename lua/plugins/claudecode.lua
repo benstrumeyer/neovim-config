@@ -1,6 +1,16 @@
 -- Claude Code inside Neovim: Claude sees the current file and selection.
 -- This is our own copy of coder/claudecode.nvim (see vendor/claudecode.nvim/UPSTREAM.md); edit it freely.
 return {
+  {
+    -- Run Codelens sits on Space c c, one key past the Claude toggle, so it is turned off.
+    "neovim/nvim-lspconfig",
+    opts = {
+      servers = {
+        ["*"] = { keys = { { "<leader>cc", false, mode = { "n", "x" } }, { "<leader>cC", false } } },
+      },
+    },
+  },
+  {
   dir = vim.fn.stdpath("config") .. "/vendor/claudecode.nvim",
   name = "claudecode.nvim",
   init = function()
@@ -9,7 +19,8 @@ return {
     -- instead of waiting for the longer Space c... code shortcuts.
     local function map(buf)
       if not vim.api.nvim_buf_is_valid(buf) then return end
-      vim.keymap.set("n", "<leader>c", "<cmd>ClaudeCode<cr>", { buffer = buf, nowait = true, desc = "Toggle Claude" })
+      vim.keymap.set({ "n", "x" }, "<leader>c", function() require("config.claude_panes").toggle() end,
+        { buffer = buf, nowait = true, desc = "Show/hide Claude" })
     end
     vim.api.nvim_create_autocmd({ "BufEnter", "FileType", "LspAttach" }, {
       group = vim.api.nvim_create_augroup("claude_space_c", { clear = true }),
@@ -29,5 +40,6 @@ return {
     { "<leader>as", "<cmd>ClaudeCodeTreeAdd<cr>", desc = "Add file", ft = { "neo-tree" } },
     { "<leader>aa", "<cmd>ClaudeCodeDiffAccept<cr>", desc = "Accept diff" },
     { "<leader>ad", "<cmd>ClaudeCodeDiffDeny<cr>", desc = "Deny diff" },
+  },
   },
 }
